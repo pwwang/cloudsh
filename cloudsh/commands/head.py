@@ -10,7 +10,8 @@ import sys
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
-from panpath import PanPath, LocalPath
+from panpath import PanPath, CloudPath, LocalPath
+from panpath.exceptions import NoStatError
 from panpath.clients import AsyncFileHandle
 
 from ..utils import PACKAGE, parse_number
@@ -90,6 +91,8 @@ async def _head_cloud_file(
     fh: AsyncFileHandle,
     args: Namespace,
     filename: Optional[str] = None,
+    path: Optional[PanPath] = None,
+    file_size: Optional[int] = None,
 ) -> None:
     """Process a file (local or cloud) and output its head content.
 
@@ -109,16 +112,25 @@ async def _head_cloud_file(
         if args.bytes >= 0:
             content = await fh.read(args.bytes)
         else:
-            # For negative bytes, follow GNU head behavior:
-            # Print all but the last N bytes (where N = abs(args.bytes))
-            # 1. Get file size by seeking to end
-            # 2. Calculate how many bytes to read from start: size + args.bytes
-            # 3. Seek back to start and read that many bytes
-            await fh.seek(0, 2)  # Seek to end to get size
-            size = await fh.tell()
-            bytes_to_read = max(0, size + args.bytes)  # size + negative = size - abs
-            await fh.seek(0, 0)  # Seek back to start
-            content = await fh.read(bytes_to_read)
+            # Negative bytes: print all but last |args.bytes| bytes.
+            # Avoid SEEK_END on cloud streams by resolving size via stat().
+            size = file_size
+            if size is None and path is not None:
+                size = (await path.a_stat()).st_size
+            if size is not None:
+                bytes_to_read = max(0, size + args.bytes)
+                content = await fh.read(bytes_to_read) if bytes_to_read > 0 else b""
+            else:
+                try:
+                    await fh.seek(0, 2)
+                    size = await fh.tell()
+                    bytes_to_read = max(0, size + args.bytes)
+                    await fh.seek(0, 0)
+                    content = await fh.read(bytes_to_read) if bytes_to_read > 0 else b""
+                except OSError:
+                    data = await fh.read()
+                    keep = max(0, len(data) + args.bytes)
+                    content = data[:keep]
         sys.stdout.buffer.write(content)
         return
 
@@ -199,8 +211,21 @@ async def run(args: Namespace) -> None:
                 _head_local_file(args, path)
             else:
                 # Cloud file - use our implementation
+                file_size = None
+                if (
+                    isinstance(path, CloudPath)
+                    and args.bytes is not None
+                    and args.bytes < 0
+                ):
+                    file_size = (await path.a_stat()).st_size
                 async with path.a_open("rb") as fh:
-                    await _head_cloud_file(fh, args, str(path))
-        except (OSError, IOError) as e:
+                    await _head_cloud_file(
+                        fh,
+                        args,
+                        str(path),
+                        path=path,
+                        file_size=file_size,
+                    )
+        except (OSError, IOError, NoStatError) as e:
             print(f"{PACKAGE}: {file}: {str(e)}", file=sys.stderr)
             sys.exit(1)

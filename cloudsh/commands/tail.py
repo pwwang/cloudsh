@@ -14,13 +14,14 @@ Key features:
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 import sys
 import threading
 import subprocess
 from queue import Queue, Empty as QueueEmpty
 from pathlib import Path
 from typing import TYPE_CHECKING
-from panpath import PanPath, LocalPath
+from panpath import PanPath, CloudPath, LocalPath
 from panpath.exceptions import NoStatError
 
 from ..utils import PACKAGE, parse_number
@@ -104,10 +105,72 @@ def _check_args(args: Namespace) -> Namespace:
     return args
 
 
+@asynccontextmanager
+async def _open_and_seek(path: PanPath, offset: int):
+    """Yield an open binary handle positioned at ``offset``."""
+    opener = None
+    already_positioned = False
+    if offset > 0 and isinstance(path, CloudPath):
+        try:
+            opener = path.a_open("rb", offset=offset)
+            already_positioned = True
+        except TypeError:
+            opener = None
+    if opener is None:
+        opener = path.a_open("rb")
+    async with opener as fh:
+        if offset > 0 and not already_positioned:
+            await fh.seek(offset)
+        yield fh
+
+
+async def _read_cloud_slice(path: PanPath, offset: int, length: int) -> bytes:
+    """Read ``length`` bytes from ``path`` starting at ``offset``."""
+    async with _open_and_seek(path, offset) as fh:
+        return await fh.read(length)
+
+
+async def _tail_cloud_lines_ranged(
+    path: PanPath,
+    num_lines: int,
+    delim: bytes,
+    file_size: int,
+) -> list[bytes]:
+    """Fetch last ``num_lines`` from a cloud file using trailing range reads."""
+    if num_lines == 0 or file_size == 0:
+        return []
+
+    chunk_size = 65536
+    cursor = file_size
+    tail_chunks: list[bytes] = []
+
+    while cursor > 0:
+        start = max(0, cursor - chunk_size)
+        slice_bytes = await _read_cloud_slice(path, start, cursor - start)
+        tail_chunks.append(slice_bytes)
+        cursor = start
+        combined = b"".join(reversed(tail_chunks))
+        if cursor == 0:
+            break
+        trimmed = combined[:-len(delim)] if combined.endswith(delim) else combined
+        if trimmed.count(delim) >= num_lines:
+            break
+        chunk_size = min(chunk_size * 2, 4 * 1024 * 1024)
+
+    content = b"".join(reversed(tail_chunks))
+    lines = content.split(delim)
+    if lines and not lines[-1]:
+        lines.pop()
+    lines = lines[-num_lines:]
+    return [(line if line.endswith(delim) else line + delim) for line in lines]
+
+
 async def _tail_cloud_file(
     fh: BinaryIO,
     args: Namespace,
     filename: Optional[str] = None,
+    file_size: Optional[int] = None,
+    fh_offset: int = 0,
 ) -> None:
     """Process a cloud file and output its tail content.
 
@@ -138,15 +201,26 @@ async def _tail_cloud_file(
         nbytes = parse_number(args.bytes[1:] if start_at_begin else args.bytes)
 
         if start_at_begin:
-            # Skip nbytes from start
-            await fh.seek(nbytes - 1 if nbytes > 0 else 0)
+            target = max(0, nbytes - 1)
+            if fh_offset < target:
+                await fh.seek(target)
+            content = await fh.read()
+        elif nbytes == 0:
+            content = b""
+        elif file_size is not None:
+            target = max(0, file_size - nbytes)
+            if fh_offset < target:
+                await fh.seek(target)
             content = await fh.read()
         else:
-            # Read last nbytes
-            await fh.seek(0, 2)  # Seek to end
-            size = await fh.tell()
-            await fh.seek(max(0, size - nbytes), 0)
-            content = await fh.read()
+            try:
+                await fh.seek(0, 2)
+                size = await fh.tell()
+                await fh.seek(max(0, size - nbytes), 0)
+                content = await fh.read()
+            except OSError:
+                data = await fh.read()
+                content = data[-nbytes:]
 
         sys.stdout.buffer.write(content)
         return
@@ -175,7 +249,7 @@ async def _tail_cloud_file(
         lines = content.split(delim)
         if lines and not lines[-1]:
             lines.pop()
-        lines = lines[-num_lines:]
+        lines = [] if num_lines == 0 else lines[-num_lines:]
         lines = [(line if line.endswith(delim) else line + delim) for line in lines]
         sys.stdout.buffer.writelines(lines)
 
@@ -237,13 +311,16 @@ async def _follow_cloud_file(
     5. Supports clean shutdown on interrupt
     """
     last_size = 0
+    unchanged_stats = 0
+    max_unchanged = getattr(args, "max_unchanged_stats", None)
+    max_unchanged_n = int(max_unchanged) if max_unchanged else None
 
     while True:
         try:
             size = (await path.a_stat()).st_size
             if size > last_size:
-                async with path.a_open("rb") as fh:
-                    await fh.seek(last_size)
+                unchanged_stats = 0
+                async with _open_and_seek(path, last_size) as fh:
                     content = await fh.read()
                     if output_queue and not getattr(output_queue, "_closed", False):
                         output_queue.put((filename, content))
@@ -251,6 +328,11 @@ async def _follow_cloud_file(
                         sys.stdout.buffer.write(content)
                         sys.stdout.buffer.flush()
                 last_size = size
+            else:
+                unchanged_stats += 1
+                if max_unchanged_n and unchanged_stats >= max_unchanged_n:
+                    await path.a_exists()
+                    unchanged_stats = 0
             await asyncio.sleep(
                 float(args.sleep_interval if args.sleep_interval else 1)
             )
@@ -294,7 +376,10 @@ def _follow_local_file(
         cmd.extend(["-c", args.bytes])
     if args.lines is not None:
         cmd.extend(["-n", str(args.lines)])
-    cmd.extend(["-f", "--retry", str(path)])
+    cmd.extend(["-f", "--retry"])
+    if getattr(args, "max_unchanged_stats", None):
+        cmd.extend(["--max-unchanged-stats", str(args.max_unchanged_stats)])
+    cmd.append(str(path))
     if args.pid:
         cmd.extend(["--pid", str(args.pid)])
 
@@ -412,8 +497,48 @@ async def run(args: Namespace) -> None:
                 else:
                     # Cloud file
                     if not args.follow:
-                        async with path.a_open("rb") as fh:
-                            await _tail_cloud_file(fh, args, str(path))
+                        if args.bytes is not None:
+                            s = str(args.bytes)
+                            start_at = s.startswith("+")
+                            nb = parse_number(s[1:] if start_at else s)
+                            if start_at:
+                                offset = max(0, nb - 1)
+                                fsize = None
+                            elif nb == 0:
+                                offset = 0
+                                fsize = 0
+                            else:
+                                fsize = (await path.a_stat()).st_size
+                                offset = max(0, fsize - nb)
+                            if nb == 0 and not start_at:
+                                if args.verbose:
+                                    _print_header(str(path))
+                            else:
+                                async with _open_and_seek(path, offset) as fh:
+                                    await _tail_cloud_file(
+                                        fh,
+                                        args,
+                                        str(path),
+                                        file_size=fsize,
+                                        fh_offset=offset,
+                                    )
+                        else:
+                            lstr = str(args.lines)
+                            start_at = lstr.startswith("+")
+                            nl = parse_number(lstr[1:] if start_at else lstr)
+                            if not start_at and isinstance(path, CloudPath):
+                                fsize = (await path.a_stat()).st_size
+                                if fsize > 65536 or nl == 0:
+                                    if args.verbose:
+                                        _print_header(str(path))
+                                    delim = b"\0" if args.zero_terminated else b"\n"
+                                    out = await _tail_cloud_lines_ranged(
+                                        path, nl, delim, fsize
+                                    )
+                                    sys.stdout.buffer.writelines(out)
+                                    continue
+                            async with path.a_open("rb") as fh:
+                                await _tail_cloud_file(fh, args, str(path))
                     else:
                         if not await path.a_exists():
                             if not args.retry:
@@ -434,7 +559,7 @@ async def run(args: Namespace) -> None:
                             str(path),
                         )
 
-            except (OSError, IOError) as e:
+            except (OSError, IOError, NoStatError) as e:
                 print(f"{PACKAGE} tail: {file}: {str(e)}", file=sys.stderr)
                 if not args.retry:
                     sys.exit(1)
