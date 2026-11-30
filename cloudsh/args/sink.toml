@@ -20,4 +20,4 @@ flags = ["-s", "--chunk-size"]
 metavar = "SIZE"
 help = "Chunk size for uploading to cloud storage (in bytes)"
 type = "int"
-default = 4096
+default = 1048576

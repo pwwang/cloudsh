@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import glob
@@ -25,26 +26,26 @@ async def _scan_path(path: str, depth: int = -1) -> AsyncGenerator[str, None, No
         print(f"{PACKAGE} complete: only cloud paths are supported", file=sys.stderr)
         sys.exit(1)
 
-    if not await apath.a_exists():
+    is_dir = await apath.a_is_dir()
+    if not await apath.a_exists() and not is_dir:
         print(f"{PACKAGE} complete: path does not exist: {path}", file=sys.stderr)
         sys.exit(1)
 
-    if not await apath.a_is_dir():
-        print(apath)
-        print(repr(apath))
+    if not is_dir:
         print(f"{PACKAGE} complete: path is not a directory: {path}", file=sys.stderr)
         yield path
+        return
 
     if depth == 0:
         yield path.rstrip("/") + "/"
         return
 
-    dep = 0
     async for p in apath.a_iterdir():
         if await p.a_is_dir():
             yield str(p).rstrip("/") + "/"
-            if depth == -1 or dep < depth:
-                async for r in _scan_path(str(p), depth - 1):
+            if depth == -1 or depth > 1:
+                next_depth = -1 if depth == -1 else depth - 1
+                async for r in _scan_path(str(p), next_depth):
                     yield r
         else:
             yield str(p)
@@ -55,7 +56,9 @@ async def _read_cache() -> AsyncGenerator[str, None, None]:
     if await COMPLETE_CACHE.a_exists():
         async with COMPLETE_CACHE.a_open() as f:
             async for path in f:
-                yield path.strip()
+                line = path.strip()
+                if line:
+                    yield line
 
 
 async def _update_cache(prefix: str, paths: Iterable[str] | None = None) -> None:
@@ -70,6 +73,7 @@ async def _update_cache(prefix: str, paths: Iterable[str] | None = None) -> None
         else:
             other_cache.add(path)
 
+    await COMPLETE_CACHE.parent.a_mkdir(parents=True, exist_ok=True)
     if paths is None:
         await COMPLETE_CACHE.a_write_text("\n".join(other_cache))
         return
@@ -113,7 +117,7 @@ async def path_completer(prefix: str, **kwargs) -> list[str]:
                 path = PanPath(prefix)
                 return [
                     str(p).rstrip("/") + "/" if await p.a_is_dir() else str(p)
-                    for p in await path.parent.a_glob(path.name + "*")
+                    async for p in path.parent.a_glob(path.name + "*")
                 ]
             except Exception as e:
                 warn(f"Error listing cloud path: {e}")
@@ -137,6 +141,11 @@ async def path_completer(prefix: str, **kwargs) -> list[str]:
         str(p).rstrip("/") + "/" if os.path.isdir(p) else str(p)
         for p in glob.glob(prefix + "*")
     ] + [p for p in ("-", "gs://", "s3://", "az://") if p.startswith(prefix)]
+
+
+def sync_path_completer(prefix: str, **kwargs) -> list[str]:
+    """Synchronous argcomplete adapter for async path_completer."""
+    return asyncio.run(path_completer(prefix, **kwargs))
 
 
 async def run(args: Namespace) -> None:
@@ -175,7 +184,7 @@ async def run(args: Namespace) -> None:
         [PACKAGE],
         shell=shell,
         complete_arguments={
-            "file": path_completer,
+            "file": sync_path_completer,
         },
     )
     sys.stdout.write(script)

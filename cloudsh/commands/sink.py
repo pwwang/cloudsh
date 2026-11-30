@@ -23,7 +23,8 @@ async def run(args: Namespace) -> None:
     path = PanPath(args.file)
     kwargs = {"mode": "ab" if args.append else "wb"}
     if isinstance(path, CloudPath):
-        kwargs["chunk_size"] = args.chunk_size
+        kwargs["chunk_size"] = getattr(args, "chunk_size", 1048576)
+        kwargs["upload_interval"] = 0
 
     try:
         async with path.a_open(**kwargs) as f:

@@ -5,7 +5,7 @@ Display FILE(s) with the ability to scroll forward and backward through the cont
 Less is more powerful than more, providing features like search, backward scrolling,
 and pattern matching.
 
-With no FILE, or when FILE is -, read standard input.
+Reading from standard input is not supported; pass one or more FILE paths.
 """
 path_options = "file"
 
@@ -13,7 +13,7 @@ path_options = "file"
 flags = ["file"]
 metavar = "FILE"
 nargs = "*"
-help = "Files to display (use - for stdin)"
+help = "Files to display"
 
 [[arguments]]
 flags = ["-E", "--QUIT-AT-EOF"]

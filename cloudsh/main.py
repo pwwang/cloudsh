@@ -1,4 +1,5 @@
 # PYTHON_ARGCOMPLETE_OK
+import os
 import sys
 import asyncio
 import importlib
@@ -10,11 +11,11 @@ from simpleconf import Config
 from argx import ArgumentParser
 
 from .utils import PACKAGE, __version__
-from .commands.complete import path_completer
+from .commands.complete import sync_path_completer
 
 
-def create_parser() -> ArgumentParser:
-    """Load all command configurations from yaml files"""
+def create_parser(command: str | None = None) -> ArgumentParser:
+    """Load command configurations from TOML files."""
     arg_defs = {
         "prog": PACKAGE,
         "description": "Shell utilities for both local cloud files",
@@ -27,8 +28,14 @@ def create_parser() -> ArgumentParser:
             }
         ],
     }
+    args_dir = Path(__file__).parent.joinpath("args")
+    if command is not None and (args_dir / f"{command}.toml").exists():
+        argfiles = [args_dir / f"{command}.toml"]
+    else:
+        argfiles = list(args_dir.iterdir())
+
     path_options = {}
-    for argfile in Path(__file__).parent.joinpath("args").iterdir():
+    for argfile in argfiles:
         cmd = argfile.stem
         cmd_args = Config.load(argfile)
         path_options[cmd] = cmd_args.pop("path_options", [])
@@ -41,9 +48,10 @@ def create_parser() -> ArgumentParser:
             options = [options]
         for action in parser._actions[-1]._name_parser_map[name]._actions:
             if action.dest in options:
-                action.completer = path_completer
+                action.completer = sync_path_completer
 
-    argcomplete.autocomplete(parser)
+    if command is None or "_ARGCOMPLETE" in os.environ:
+        argcomplete.autocomplete(parser)
     return parser
 
 
@@ -61,6 +69,16 @@ def main():
         print(f"{PACKAGE} version: v{__version__}")
         sys.exit(0)
 
-    args = create_parser().parse_args()
+    target_cmd = None
+    if (
+        "_ARGCOMPLETE" not in os.environ
+        and len(sys.argv) >= 2
+        and not sys.argv[1].startswith("-")
+    ):
+        cand = sys.argv[1]
+        if Path(__file__).parent.joinpath("args", f"{cand}.toml").exists():
+            target_cmd = cand
+
+    args = create_parser(command=target_cmd).parse_args()
     module = importlib.import_module(f".commands.{args.COMMAND}", package=PACKAGE)
     asyncio.run(module.run(args))

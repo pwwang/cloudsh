@@ -1,9 +1,12 @@
+"""Implementation of GNU mv command for both local and cloud files."""
+
 from __future__ import annotations
 
 import sys
 from typing import TYPE_CHECKING
 from panpath import PanPath, LocalPath
 
+from ._common import path_exists, resolve_sources_and_dest, to_timestamp
 from ..utils import PACKAGE
 
 if TYPE_CHECKING:
@@ -39,7 +42,6 @@ async def _move_path(src: PanPath, dst: PanPath, args: Namespace) -> None:
             d = d / s.name
 
         if isinstance(s, LocalPath) and not isinstance(d, LocalPath):
-            # local to cloud move
             if await s.a_is_dir():
                 await d.a_mkdir(parents=True, exist_ok=True)
                 async for item in s.a_iterdir():
@@ -50,18 +52,17 @@ async def _move_path(src: PanPath, dst: PanPath, args: Namespace) -> None:
                 await d.a_write_bytes(await s.a_read_bytes())
                 await s.a_unlink()
         else:
-            # cloud paths support move/rename to cloud/local
             await s.a_rename(d)
 
         if args.verbose:
             print(f"renamed '{s}' -> '{d}'")
 
     try:
-        if update_how == "all" or not await dst.a_exists():
+        if update_how == "all" or not await path_exists(dst):
             await _mv(src, dst)
-        else:  # update_how == "older" and dst exists
-            src_mtime = (await src.a_stat()).st_mtime
-            dst_mtime = (await dst.a_stat()).st_mtime
+        else:
+            src_mtime = to_timestamp((await src.a_stat()).st_mtime) or 0.0
+            dst_mtime = to_timestamp((await dst.a_stat()).st_mtime) or 0.0
             if src_mtime > dst_mtime:
                 await _mv(src, dst)
 
@@ -78,48 +79,38 @@ async def run(args: Namespace) -> None:
         args.update = "older"
 
     args.update = args.update or "all"
+    sources, destination = resolve_sources_and_dest(args, "mv", strip_sources=True)
+    dst_path = PanPath(destination)
 
-    # Strip trailing slashes from paths
-    sources = [s.rstrip("/") for s in args.SOURCE]
+    if args.target_directory and not await path_exists(dst_path):
+        await dst_path.a_mkdir(parents=True)
 
-    # Handle target directory option
-    if args.target_directory:
-        destination = args.target_directory.rstrip("/")
-        dst_path = PanPath(destination)
-        if not await dst_path.a_exists():
-            await dst_path.a_mkdir(parents=True)
-    else:
-        destination = args.DEST.rstrip("/")
-        dst_path = PanPath(destination)
-
-    # Check for multiple sources
-    if len(sources) > 1 and not (args.target_directory or await dst_path.a_is_dir()):
+    dst_is_dir = await dst_path.a_is_dir()
+    if len(sources) > 1 and not (args.target_directory or dst_is_dir):
         print(
             f"{PACKAGE} mv: target '{destination}' is not a directory", file=sys.stderr
         )
         sys.exit(1)
 
-    # Move each source
     for src in sources:
         src_path = PanPath(src)
-        if not await src_path.a_exists():
+        if not await path_exists(src_path):
             print(
                 f"{PACKAGE} mv: cannot stat '{src}': No such file or directory",
                 file=sys.stderr,
             )
             sys.exit(1)
 
-        if (
-            await dst_path.a_exists()
-            and await dst_path.a_is_dir()
-            and not args.no_target_directory
-        ):
+        if dst_is_dir and not args.no_target_directory:
             dst = dst_path / src_path.name
         else:
             dst = dst_path
 
-        if args.no_clobber or (args.interactive and not _prompt_overwrite(str(dst))):
-            print(f"{PACKAGE} mv: not replacing '{dst}'", file=sys.stderr)
-            return
+        if await path_exists(dst) and not args.force:
+            if args.no_clobber or (
+                args.interactive and not _prompt_overwrite(str(dst))
+            ):
+                print(f"{PACKAGE} mv: not replacing '{dst}'", file=sys.stderr)
+                continue
 
         await _move_path(src_path, dst, args)

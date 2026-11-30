@@ -1,4 +1,9 @@
 name = "cp"
+usage = """
+cp [OPTION]... [-T] SOURCE DEST
+cp [OPTION]... SOURCE... DIRECTORY
+cp [OPTION]... -t DIRECTORY SOURCE...
+"""
 help = "Copy files and directories"
 description = """
 Copy SOURCE to DEST, or multiple SOURCE(s) to DIRECTORY.
@@ -14,6 +19,7 @@ nargs = "+"
 [[arguments]]
 flags = ["DEST"]
 metavar = "DEST"
+nargs = "?"
 help = "Destination file or directory"
 
 [[arguments]]

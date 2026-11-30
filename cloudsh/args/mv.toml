@@ -18,6 +18,7 @@ help = "Source file(s) to move"
 [[arguments]]
 flags = ["DEST"]
 metavar = "DEST"
+nargs = "?"
 help = "Destination file or directory"
 
 [[arguments]]
