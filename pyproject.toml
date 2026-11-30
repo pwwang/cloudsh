@@ -11,7 +11,7 @@ license = "MIT"
 authors = [{ name = "Your Name", email = "you@example.com" }]
 requires-python = ">=3.9"
 dependencies = [
-    "panpath>=0.4.8,<0.5",
+    "panpath>=0.4.13,<0.5",
     "argx>=0.4,<0.5",
     "python-simpleconf[toml]>=0.9,<0.10",
     "aiofiles>=23.0.0",
@@ -24,12 +24,18 @@ dependencies = [
 path = "cloudsh/utils.py"
 
 [project.optional-dependencies]
-azure = ["azure-storage-blob>=12,<13"]
-aws = ["aioboto3>=11.0.0"]
-s3 = ["aioboto3>=11.0.0"]
-gs = ["gcloud-aio-storage>=9.5"]
-gcs = ["gcloud-aio-storage>=9.5"]
-all = ["azure-storage-blob>=12,<13", "aioboto3>=11.0.0", "gcloud-aio-storage>=9.5"]
+azure = ["azure-storage-blob[aio]>=12,<13"]
+aws = ["aioboto3>=11.0.0", "boto3"]
+s3 = ["aioboto3>=11.0.0", "boto3"]
+gs = ["gcloud-aio-storage>=9.5", "google-cloud-storage>=2"]
+gcs = ["gcloud-aio-storage>=9.5", "google-cloud-storage>=2"]
+all = [
+    "azure-storage-blob[aio]>=12,<13",
+    "aioboto3>=11.0.0",
+    "boto3",
+    "gcloud-aio-storage>=9.5",
+    "google-cloud-storage>=2",
+]
 
 [project.scripts]
 cloudsh = "cloudsh.main:main"

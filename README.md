@@ -1,13 +1,13 @@
 # cloudsh
 
-A Python CLI that wraps common Linux commands for both local and cloud files using [cloudpathlib](https://github.com/drivendataorg/cloudpathlib).
+A Python CLI that wraps common Linux commands for both local and cloud files using [panpath](https://github.com/pwwang/panpath).
 
 [![Pypi][1]][2] [![Github][3]][4] [![PythonVers][5]][6] ![Building][7] [![Codacy coverage][8]][9]
 
 Cloud Storage Provider dependencies:
 
-[![google-cloud-storage][10]][11] \
-[![boto3][12]][13] \
+[![gcloud-aio-storage][10]][11] \
+[![aioboto3][12]][13] \
 [![azure-storage-blob][14]][15]
 
 ## Installation
@@ -47,7 +47,7 @@ And two additional commands:
 
 ### Authentication
 
-See: https://cloudpathlib.drivendata.org/stable/authentication/ for details on how to authenticate with cloud storage providers.
+See https://github.com/pwwang/panpath for cloud backend configuration (ADC / `GOOGLE_APPLICATION_CREDENTIALS` for GCS, `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for S3, and `AZURE_STORAGE_CONNECTION_STRING` for Azure).
 
 ### The commands works on local files as the GNU/Linux commands do
 
@@ -165,8 +165,8 @@ cloudsh complete --update-cache --depth 2 gs://my-bucket
 [8]: https://img.shields.io/codacy/coverage/bb84185297244aefa6de4d675206a1cf?style=flat-square
 [9]: https://app.codacy.com/gh/pwwang/cloudsh/dashboard
 [10]: https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fpwwang%2Fcloudsh%2Fmaster%2Fpyproject.toml&query=%24.%22project.optional-dependencies%22.gcs%5B0%5D&prefix=requires%3A&style=flat-square&label=gcloud-aio-storage
-[11]: https://googleapis.dev/python/storage/latest/index.html
+[11]: https://pypi.org/project/gcloud-aio-storage/
 [12]: https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fpwwang%2Fcloudsh%2Fmaster%2Fpyproject.toml&query=%24.%22project.optional-dependencies%22.aws%5B0%5D&prefix=requires%3A&style=flat-square&label=aioboto3
-[13]: https://pypi.org/project/boto3/
+[13]: https://pypi.org/project/aioboto3/
 [14]: https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fpwwang%2Fcloudsh%2Fmaster%2Fpyproject.toml&query=%24.%22project.optional-dependencies%22.azure%5B0%5D&prefix=requires%3A&style=flat-square&label=azure-storage-blob
 [15]: https://pypi.org/project/azure-storage-blob/
