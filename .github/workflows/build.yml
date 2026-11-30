@@ -20,7 +20,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: |
-          uv sync --extra gs
+          uv sync --all-extras
           uv tree
       - name: Run flake8
         run: uv run flake8 cloudsh
