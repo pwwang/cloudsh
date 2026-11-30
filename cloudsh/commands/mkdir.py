@@ -15,8 +15,11 @@ def _parse_mode(mode_str: str | None) -> int:
     if not mode_str:
         return 0o777
     try:
-        # Allow both octal (0o755) and symbolic (755) modes
-        return int(str(mode_str).strip("0o"), 8)
+        # Allow both octal (0o755) and plain octal strings (755, 750, 000)
+        raw = str(mode_str).strip()
+        if raw.startswith(("0o", "0O")):
+            raw = raw[2:]
+        return int(raw, 8)
     except ValueError:
         sys.stderr.write(f"Invalid mode: {mode_str}\n")
         sys.exit(1)
@@ -29,8 +32,6 @@ async def run(args: Namespace) -> None:
         args: Parsed command line arguments
     """
     mode = _parse_mode(args.mode)
-    if isinstance(mode, int) and mode == 1:
-        sys.exit(1)
 
     for directory in args.directory:
         path = PanPath(directory)

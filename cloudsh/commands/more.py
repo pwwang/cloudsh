@@ -7,6 +7,7 @@ supporting both local files and cloud storage through panpath.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tty
 import termios
@@ -129,6 +130,7 @@ async def _process_file(
     fh: BinaryIO | Awaitable,
     filename: str,
     args: Namespace,
+    header_name: str | None = None,
 ) -> None:
     """Process a file and display it page by page.
 
@@ -144,6 +146,10 @@ async def _process_file(
 
     if not content:
         return
+
+    if getattr(args, "plain", False):
+        content = re.sub(rb".\x08", b"", content)
+        content = re.sub(rb"\x1b\[[0-9;]*m", b"", content)
 
     # Split by newline
     parts = content.split(b"\n")
@@ -185,6 +191,12 @@ async def _process_file(
     # Clear screen if not --no-init
     if not args.no_init and not args.print_over and not args.clean_print:
         sys.stdout.write("\033[2J\033[H")
+        sys.stdout.flush()
+
+    if header_name is not None:
+        sys.stdout.write(
+            f"\n::::::::::::::\n{header_name}\n::::::::::::::\n"
+        )
         sys.stdout.flush()
 
     current_line = 0
@@ -259,23 +271,17 @@ async def run(args: Namespace) -> None:
     files = args.file or ["-"]
 
     try:
-        for i, file in enumerate(files):
+        for file in files:
             try:
+                header = file if len(files) > 1 else None
                 if file == "-":
-                    # Process stdin
-                    await _process_file(sys.stdin.buffer, "<stdin>", args)
+                    await _process_file(
+                        sys.stdin.buffer, "<stdin>", args, header_name=header
+                    )
                 else:
-                    # Process local or cloud file
                     path = PanPath(file)
                     async with path.a_open("rb") as fh:
-                        await _process_file(fh, file, args)
-
-                # Print separator between files if there are multiple files
-                if len(files) > 1 and i < len(files) - 1:
-                    sys.stdout.write(
-                        f"\n::::::::::::::\n{files[i + 1]}\n::::::::::::::\n"
-                    )
-                    sys.stdout.flush()
+                        await _process_file(fh, file, args, header_name=header)
 
             except KeyboardInterrupt:
                 # Handle Ctrl+C gracefully

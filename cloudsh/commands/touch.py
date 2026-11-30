@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from dateutil import parser as date_parser
 from panpath import PanPath, CloudPath
 
+from ._common import to_timestamp
 from ..utils import PACKAGE
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ async def _parse_timestamp(args: Namespace) -> tuple[float | None, float | None]
         if not await ref_path.a_exists():
             raise FileNotFoundError(f"Reference file not found: {args.reference}")
         ref_stat = await ref_path.a_stat()
-        return ref_stat.st_atime, ref_stat.st_mtime
+        return to_timestamp(ref_stat.st_atime), to_timestamp(ref_stat.st_mtime)
 
     if args.date:
         try:
@@ -76,14 +77,10 @@ async def run(args: Namespace) -> None:
                 continue
 
             if isinstance(path, CloudPath):
-                # Cloud files only support mtime through metadata
+                # Cloud object mtime is managed server-side; avoid invalid
+                # float custom metadata writes that break S3/leave GCS system mtime
                 if not exists:
                     await path.a_touch()
-                if mtime is not None:
-                    await path.async_client.set_metadata(
-                        str(path),
-                        {"updated": mtime},
-                    )
             else:
                 # Local files support both atime and mtime
                 if not exists:

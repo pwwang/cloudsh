@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 from panpath import PanPath
+from panpath.exceptions import NoStatError
 
 from ..utils import PACKAGE
 
@@ -61,7 +62,7 @@ async def _remove_path(path: Path, args, prompt: bool = False) -> bool:
                 )
             return args.force
 
-    except OSError as e:  # pragma: no cover
+    except (OSError, NoStatError) as e:  # pragma: no cover
         if not args.force:
             sys.stderr.write(f"{PACKAGE} rm: cannot remove '{path}': {str(e)}\n")
         return False
@@ -80,12 +81,12 @@ async def run(args: Namespace) -> None:
         # -i overrides -f and -I
         args.force = False
         prompt_all = True
-    elif args.I and len(args.file) > 3 or args.recursive:
-        # -I prompts once for >3 files or recursive
+    elif args.I and (len(args.file) > 3 or args.recursive):
+        # -I prompts once for >3 files or when removing recursively
         if not args.force and not _prompt_user(
             f"{PACKAGE} rm: remove {len(args.file)} files/directories? "
         ):  # pragma: no cover
-            pass
+            return
         prompt_all = False
     else:
         prompt_all = False

@@ -7,6 +7,7 @@ import asyncio
 from typing import TYPE_CHECKING, AsyncGenerator
 
 from panpath import PanPath, LocalPath
+from panpath.exceptions import NoStatError
 from panpath.clients import AsyncFileHandle
 
 from ..utils import PACKAGE
@@ -173,6 +174,27 @@ async def _process_cloud_file(
     Yields:
         Processed lines of output
     """
+    has_formatting = any(
+        [
+            args.number,
+            args.number_nonblank,
+            args.squeeze_blank,
+            args.show_ends,
+            args.show_tabs,
+            args.show_nonprinting,
+            args.show_all,
+            args.e,
+            args.t,
+        ]
+    )
+    if not has_formatting:
+        while True:
+            chunk = await fh.read(1024 * 1024)
+            if not chunk:
+                break
+            yield chunk
+        return
+
     line_num = 0
     last_empty = False
 
@@ -188,10 +210,12 @@ async def _process_cloud_file(
         last_empty = is_empty
 
         # Line numbering
-        line_num += 1
-        if args.number_nonblank and not is_empty:
-            yield f"{line_num:6}\t".encode()
-        elif args.number and not args.number_nonblank:
+        if args.number_nonblank:
+            if not is_empty:
+                line_num += 1
+                yield f"{line_num:6}\t".encode()
+        elif args.number:
+            line_num += 1
             yield f"{line_num:6}\t".encode()
 
         # Handle special characters
@@ -273,7 +297,7 @@ async def run(args: Namespace) -> None:
             except BrokenPipeError:
                 sys.stderr.close()  # Prevent additional errors
                 sys.exit(141)  # Standard Unix practice
-            except (OSError, IOError) as e:
+            except (OSError, IOError, NoStatError) as e:
                 print(f"cat: {file}: {str(e)}", file=sys.stderr)
                 sys.exit(1)
 
