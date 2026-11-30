@@ -23,6 +23,23 @@ async def path_exists(path: PanPath) -> bool:
     return False
 
 
+async def path_info(path: PanPath) -> Tuple[bool, bool]:
+    """Return ``(exists, is_dir)`` for ``path`` with fewer cloud probes.
+
+    ``a_exists`` and ``a_is_dir`` each hit cloud metadata, and callers used to
+    ask both separately for the same path. On cloud backends a markerless
+    directory can be a directory while ``a_exists`` is False, so probe
+    ``is_dir`` first and treat that as existence.
+    """
+    if isinstance(path, CloudPath):
+        is_dir = await path.a_is_dir()
+        if is_dir:
+            return True, True
+        return await path.a_exists(), False
+    exists = await path.a_exists()
+    return exists, exists and await path.a_is_dir()
+
+
 def to_timestamp(value: object) -> Optional[float]:
     """Normalize float/int or datetime stat timestamps to POSIX seconds."""
     if value is None:

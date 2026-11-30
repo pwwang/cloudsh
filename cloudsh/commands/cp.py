@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from panpath import PanPath, CloudPath
 from panpath.exceptions import NoStatError
 
-from ._common import path_exists, resolve_sources_and_dest, to_timestamp
+from ._common import path_exists, path_info, resolve_sources_and_dest, to_timestamp
 from ..utils import PACKAGE
 
 if TYPE_CHECKING:
@@ -59,16 +59,21 @@ async def _copy_path(
             )
             sys.exit(1)
 
-        if await dst.a_is_dir():
+        # Probe dst and src once each: the old code asked a_is_dir(dst),
+        # path_exists(dst), a_is_dir(dst) again, and a_is_dir(src) twice.
+        dst_exists, dst_is_dir = await path_info(dst)
+        if dst_is_dir:
             dst = dst / src.name
+            dst_exists, dst_is_dir = await path_info(dst)
+        src_is_dir = await src.a_is_dir()
 
-        if await path_exists(dst):
+        if dst_exists:
             if args.no_clobber and not args.force:
                 return
             if not args.force and args.interactive and not _prompt_overwrite(str(dst)):
                 return
 
-            if await dst.a_is_dir() and not await src.a_is_dir():
+            if dst_is_dir and not src_is_dir:
                 print(
                     f"{PACKAGE} cp: cannot overwrite directory '{dst}' "
                     "with non-directory",
@@ -76,7 +81,7 @@ async def _copy_path(
                 )
                 sys.exit(1)
 
-        if await src.a_is_dir():
+        if src_is_dir:
             if not args.recursive:
                 print(
                     f"{PACKAGE} cp: -r not specified; omitting directory '{src}'",

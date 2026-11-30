@@ -97,11 +97,23 @@ def _format_mode(mode: Optional[int]) -> str:
 
 def _format_time(mtime: datetime) -> str:
     """Format modification time."""
-    now = time.time()
+    try:
+        age = time.time() - mtime.timestamp()
+    except (OSError, OverflowError, ValueError):
+        # Naive epoch datetimes cannot be converted on some Windows timezones.
+        return mtime.strftime("%b %d  %Y")
 
-    if now - mtime.timestamp() > 60 * 60 * 24 * 180:  # Older than 6 months
+    if age > 60 * 60 * 24 * 180:  # Older than 6 months
         return mtime.strftime("%b %d  %Y")
     return mtime.strftime("%b %d %H:%M")
+
+
+def _safe_fromtimestamp(ts: float) -> datetime:
+    """Convert POSIX seconds to datetime, falling back for out-of-range values."""
+    try:
+        return datetime.fromtimestamp(ts)
+    except (OSError, OverflowError, ValueError):
+        return datetime(1970, 1, 1)
 
 
 async def _safe_stat(path: PanPath) -> Optional[os.stat_result]:
@@ -131,12 +143,14 @@ async def _format_entry_long(
         user = "<unknown>"
         group = "<unknown>"
         size = 0
-        fallback_mtime = datetime.fromtimestamp(0)
+        # datetime.fromtimestamp(0) raises OSError on some Windows timezones
+        # and for out-of-range values; a fixed epoch is safe and equivalent.
+        fallback_mtime = datetime(1970, 1, 1)
 
         if st is not None:
             size = getattr(st, "st_size", 0) or 0
             ts = to_timestamp(getattr(st, "st_mtime", None))
-            mtime = datetime.fromtimestamp(ts) if ts is not None else fallback_mtime
+            mtime = _safe_fromtimestamp(ts) if ts is not None else fallback_mtime
         else:
             mtime = fallback_mtime
 
