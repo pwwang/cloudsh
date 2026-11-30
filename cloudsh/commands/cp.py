@@ -144,11 +144,11 @@ async def run(args: Namespace) -> None:
     sources, dest_str = resolve_sources_and_dest(args, "cp")
     destination = PanPath(dest_str)
 
-    if args.target_directory:
-        if not await path_exists(destination):
-            await destination.a_mkdir(parents=True)
-
-    dest_is_dir = await destination.a_is_dir()
+    # One metadata probe instead of path_exists() + a_is_dir().
+    dest_exists, dest_is_dir = await path_info(destination)
+    if args.target_directory and not dest_exists:
+        await destination.a_mkdir(parents=True)
+        dest_exists, dest_is_dir = True, True
     if len(sources) > 1 and not (args.target_directory or dest_is_dir):
         print(
             f"{PACKAGE} cp: target must be a directory when copying multiple files",
