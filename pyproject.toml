@@ -11,7 +11,7 @@ license = "MIT"
 authors = [{ name = "Your Name", email = "you@example.com" }]
 requires-python = ">=3.9"
 dependencies = [
-    "panpath>=0.4.13,<0.5",
+    "panpath>=0.4.14,<0.5",
     "argx>=0.4,<0.5",
     "python-simpleconf[toml]>=0.9,<0.10",
     "aiofiles>=23.0.0",
