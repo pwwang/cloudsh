@@ -1,7 +1,7 @@
 """Implementation of the head command for both local and cloud files.
 
 This module provides functionality similar to GNU head command but with added
-support for cloud storage files through yunpath.
+support for cloud storage files through panpath.
 """
 
 from __future__ import annotations
@@ -80,9 +80,17 @@ def _head_local_file(args: Namespace, file: Path) -> None:
         cmd.append("-z")
     cmd.append(file)
 
-    proc = subprocess.run(cmd, text=True, capture_output=True, stdin=None)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    # Read raw bytes: text=True raises UnicodeDecodeError on binary input.
+    # Tests may mock CompletedProcess with str output; accept both.
+    proc = subprocess.run(cmd, capture_output=True, stdin=None)
+    if isinstance(proc.stdout, str):
+        sys.stdout.write(proc.stdout)
+    elif proc.stdout:
+        sys.stdout.buffer.write(proc.stdout)
+    if isinstance(proc.stderr, str):
+        sys.stderr.write(proc.stderr)
+    elif proc.stderr:
+        sys.stderr.buffer.write(proc.stderr)
     if proc.returncode != 0:
         sys.exit(proc.returncode)
 

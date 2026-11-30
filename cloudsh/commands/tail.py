@@ -1,7 +1,7 @@
 """Implementation of the tail command for both local and cloud files.
 
 This module provides functionality similar to GNU tail command but with added
-support for cloud storage files through yunpath.
+support for cloud storage files through panpath.
 
 Key features:
 - Supports both local and cloud files
@@ -275,9 +275,11 @@ async def _tail_cloud_file(
 def _tail_local_file(args: Namespace, file: str) -> None:
     """Handle local file using GNU tail."""
     cmd = ["tail"]
+    # tail has a default -n 10; passing it alongside -c makes GNU tail
+    # honour the last option and silently ignore the byte count.
     if args.bytes is not None:
-        cmd.extend(["-c", args.bytes])
-    if args.lines is not None:
+        cmd.extend(["-c", str(args.bytes)])
+    elif args.lines is not None:
         cmd.extend(["-n", str(args.lines)])
     if args.follow:
         cmd.append("-f")
@@ -293,9 +295,17 @@ def _tail_local_file(args: Namespace, file: str) -> None:
         cmd.append("-z")
     cmd.append(file)
 
-    proc = subprocess.run(cmd, text=True, capture_output=True)
-    sys.stdout.write(proc.stdout)
-    sys.stderr.write(proc.stderr)
+    # Read raw bytes: text=True raises UnicodeDecodeError on binary input.
+    # Tests may mock CompletedProcess with str output; accept both.
+    proc = subprocess.run(cmd, capture_output=True)
+    if isinstance(proc.stdout, str):
+        sys.stdout.write(proc.stdout)
+    elif proc.stdout:
+        sys.stdout.buffer.write(proc.stdout)
+    if isinstance(proc.stderr, str):
+        sys.stderr.write(proc.stderr)
+    elif proc.stderr:
+        sys.stderr.buffer.write(proc.stderr)
     if proc.returncode != 0:
         sys.exit(proc.returncode)
 
@@ -390,9 +400,11 @@ def _follow_local_file(
     - Native support for all tail options
     """
     cmd = ["tail"]
+    # tail has a default -n 10; passing it alongside -c makes GNU tail
+    # honour the last option and silently ignore the byte count.
     if args.bytes is not None:
-        cmd.extend(["-c", args.bytes])
-    if args.lines is not None:
+        cmd.extend(["-c", str(args.bytes)])
+    elif args.lines is not None:
         cmd.extend(["-n", str(args.lines)])
     cmd.extend(["-f", "--retry"])
     if getattr(args, "max_unchanged_stats", None):
@@ -456,6 +468,7 @@ async def run(args: Namespace) -> None:
     # Set up output handling for multiple files
     output_queue = Queue() if args.follow and len(args.file) > 1 else None
     follow_threads = []
+    cloud_follows = []
     output_thread = None
 
     if output_queue:
@@ -570,17 +583,26 @@ async def run(args: Namespace) -> None:
                             while not await path.a_exists():
                                 await asyncio.sleep(1)
 
-                        await _follow_cloud_file(
-                            path,
-                            args,
-                            output_queue,
-                            str(path),
+                        # Collect coroutines; awaiting here would block
+                        # every subsequent file in a multi-cloud `tail -f`.
+                        cloud_follows.append(
+                            _follow_cloud_file(
+                                path,
+                                args,
+                                output_queue,
+                                str(path),
+                            )
                         )
 
             except (OSError, IOError, NoStatError) as e:
                 print(f"{PACKAGE} tail: {file}: {str(e)}", file=sys.stderr)
                 if not args.retry:
                     sys.exit(1)
+
+        # Poll all cloud files concurrently; the first one no longer
+        # starves the rest of the follow list.
+        if cloud_follows:
+            await asyncio.gather(*cloud_follows)
 
         # Wait for KeyboardInterrupt if following
         if follow_threads:

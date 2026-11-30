@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
 import sys
 import asyncio
 from typing import TYPE_CHECKING, AsyncGenerator
 
-from panpath import PanPath, LocalPath
+from panpath import PanPath, CloudPath, LocalPath
 from panpath.exceptions import NoStatError
 from panpath.clients import AsyncFileHandle
 
@@ -22,17 +21,26 @@ def _escape_nonprinting(line: bytes) -> bytes:
 
     Pure and allocation-light: one pass over the input, one output buffer.
     """
-    chars = []
+    out = bytearray()
     for char in line:
-        if char < 32 and char != 10:  # Not newline
-            chars.append(b"^" + bytes([char + 64]))
+        if char in (9, 10):  # GNU cat -v leaves TAB and NL untouched
+            out.append(char)
+        elif char < 32:
+            out.extend((ord("^"), char + 64))
         elif char == 127:
-            chars.append(b"^?")
+            out.extend((ord("^"), ord("?")))
         elif char >= 128:
-            chars.append(b"M-" + bytes([char - 128]))
+            out.extend((ord("M"), ord("-")))
+            high = char - 128
+            if high == 127:
+                out.extend((ord("^"), ord("?")))
+            elif high < 32:
+                out.extend((ord("^"), high + 64))
+            else:
+                out.append(high)
         else:
-            chars.append(bytes([char]))
-    return b"".join(chars)
+            out.append(char)
+    return bytes(out)
 
 
 async def _process_stdin(args) -> None:
@@ -119,6 +127,8 @@ async def _process_stdin(args) -> None:
         # Wait for all tasks
         await asyncio.gather(stdin_task, stdout_task, stderr_task)
         await process.wait()
+        if process.returncode:
+            sys.exit(process.returncode)
 
     except (asyncio.CancelledError, KeyboardInterrupt):
         # Cancel all tasks
@@ -178,6 +188,8 @@ async def _process_local_file(
             sys.stdout.buffer.write(stdout)
         if stderr:
             sys.stderr.buffer.write(stderr)
+        if process.returncode:
+            sys.exit(process.returncode)
 
 
 async def _process_cloud_file(
@@ -297,9 +309,14 @@ async def run(args: Namespace) -> None:
                         # Use cat command for local files or stdin
                         await _process_local_file(file, args)
                     else:
-                        # Process local or cloud file
-                        path = PanPath(file)
-                        async with path.a_open("rb") as fh:
+                        # Cloud file: use 1 MiB reads even for formatted
+                        # output rather than panpath's 4 KiB default.
+                        open_kwargs = (
+                            {"chunk_size": 1048576}
+                            if isinstance(path, CloudPath)
+                            else {}
+                        )
+                        async with path.a_open("rb", **open_kwargs) as fh:
                             async for chunk in _process_cloud_file(fh, args):
                                 sys.stdout.buffer.write(chunk)
                     sys.stdout.buffer.flush()
@@ -312,38 +329,3 @@ async def run(args: Namespace) -> None:
 
     except KeyboardInterrupt:
         sys.exit(130)  # Standard Unix practice
-
-
-# >>> fast-anything: cloudsh.commands.cat._escape_nonprinting >>>
-# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
-# Undo with:  fast-anything disable cloudsh.commands.cat._escape_nonprinting
-def _fast_anything_load():
-    """Return the Rust port, or None to keep the Python implementation.
-
-    Returns None whenever the extension is not built beside this package,
-    which is the case for an installed wheel, so the fallback is the normal
-    path there and nothing is added to sys.path.
-    """
-    if os.environ.get("FAST_ANYTHING_DISABLE"):
-        return None
-
-    lib = os.path.normpath(
-        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
-    )
-    if not os.path.isdir(lib):
-        return None
-    if lib not in sys.path:
-        sys.path.append(lib)
-
-    try:
-        from fa_cloudsh_commands_cat__escape_nonprinting import (
-            _escape_nonprinting as rust_impl,
-        )
-    except ImportError:
-        return None
-    return rust_impl
-
-
-_escape_nonprinting = _fast_anything_load() or _escape_nonprinting
-del _fast_anything_load
-# <<< fast-anything: cloudsh.commands.cat._escape_nonprinting <<<

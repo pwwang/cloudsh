@@ -5,7 +5,6 @@ on:
     tags:
       - '*'
 
-
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -20,9 +19,19 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: |
-          uv sync
+          uv sync --all-extras
+          uv tree
+      - name: Run flake8
+        run: uv run flake8 cloudsh
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: Test with pytest
+        run: uv run pytest tests/ --junitxml=junit/test-results.xml
+      - name: Build distributions
+        run: uv build
       - name: Deploy to PyPI
-        run: |
-          uv build
-          uv publish --username ${{ secrets.PYPI_USER }} --password ${{ secrets.PYPI_PASSWORD }} dist/*
-        if: success()
+        run: uv publish dist/*
+        env:
+          UV_PUBLISH_USERNAME: ${{ secrets.PYPI_USER }}
+          UV_PUBLISH_PASSWORD: ${{ secrets.PYPI_PASSWORD }}
