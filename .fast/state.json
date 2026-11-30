@@ -1,0 +1,528 @@
+{
+  "version": 1,
+  "command": [
+    "C:/Users/pwwan/github/cloudsh/.venv/Scripts/python.exe",
+    "cs_bench_workload.py",
+    "6"
+  ],
+  "lang": "python",
+  "runtime": "C:\\Users\\pwwan\\github\\cloudsh\\.venv\\Scripts\\python.exe",
+  "base": ".",
+  "wall": 3.99444800009951,
+  "hotspots": [
+    {
+      "id": "cloudsh.commands.cat._escape_nonprinting",
+      "file": "cloudsh/commands/cat.py",
+      "line": 19,
+      "end_line": 34,
+      "name": "_escape_nonprinting",
+      "qualname": "_escape_nonprinting",
+      "module": "cloudsh.commands.cat",
+      "kind": "function",
+      "ncalls": 413307,
+      "tottime": 1.6797199,
+      "cumtime": 2.3500226,
+      "share": 0.5883222412562277,
+      "portability": 1.0,
+      "score": 0.5883222412562277,
+      "blockers": [],
+      "warnings": [],
+      "params": [
+        {
+          "name": "line",
+          "annotation": "bytes",
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": "bytes",
+      "source": "def _escape_nonprinting(line: bytes) -> bytes:\n    \"\"\"Render control and high bytes in caret/M- notation, as GNU cat -v does.\n\n    Pure and allocation-light: one pass over the input, one output buffer.\n    \"\"\"\n    chars = []\n    for char in line:\n        if char < 32 and char != 10:  # Not newline\n            chars.append(b\"^\" + bytes([char + 64]))\n        elif char == 127:\n            chars.append(b\"^?\")\n        elif char >= 128:\n            chars.append(b\"M-\" + bytes([char - 128]))\n        else:\n            chars.append(bytes([char]))\n    return b\"\".join(chars)",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "cs_bench_workload.py:build_payload",
+      "file": "cs_bench_workload.py",
+      "line": 25,
+      "end_line": 38,
+      "name": "build_payload",
+      "qualname": "build_payload",
+      "module": "__main__",
+      "kind": "function",
+      "ncalls": 1,
+      "tottime": 0.0008244000000000001,
+      "cumtime": 0.0008245,
+      "share": 0.0002064114991556931,
+      "portability": 1.0,
+      "score": 0.0002064114991556931,
+      "blockers": [],
+      "warnings": [],
+      "params": [
+        {
+          "name": "megabytes",
+          "annotation": "int",
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": "bytes",
+      "source": "def build_payload(megabytes: int) -> bytes:\n    \"\"\"Mixed content: control chars, tabs, DEL, high bytes, UTF-8, plain ASCII.\"\"\"\n    exotic = (\n        b\"plain ascii text line\\n\"\n        b\"tab\\tseparated\\tvalues\\n\"\n        b\"control \\x01\\x02\\x03 bytes\\n\"\n        b\"del \\x7f char\\n\"\n        b\"high \\x80\\xff bytes\\n\"\n        b\"utf8 caf\\xc3\\xa9 na\\xc3\\xafve\\n\"\n        b\"ansi \\x1b[31mred\\x1b[0m\\n\"\n        b\"blank follows\\n\\n\"\n    )\n    count = (megabytes * 1024 * 1024) // len(exotic)\n    return exotic * count",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "cs_bench_workload.py:main",
+      "file": "cs_bench_workload.py",
+      "line": 41,
+      "end_line": 74,
+      "name": "main",
+      "qualname": "main",
+      "module": "__main__",
+      "kind": "function",
+      "ncalls": 1,
+      "tottime": 0.000057100000000000006,
+      "cumtime": 3.5760396,
+      "share": 0.89525251046225,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "async",
+        "does I/O: io.BytesIO, sys.argv, sys.stderr.write"
+      ],
+      "warnings": [
+        "calls build_payload, they get ported together with it"
+      ],
+      "params": [],
+      "returns": "None",
+      "source": "async def main() -> None:\n    megabytes = int(sys.argv[1]) if len(sys.argv) > 1 else 12\n    payload = build_payload(megabytes)\n\n    storage = _FakeStorage({\"big.txt\": (\"2026-01-01T00:00:00Z\", payload)})\n\n    async def _fake_get_client(self):\n        return storage\n\n    AsyncGSClient._get_client = _fake_get_client\n    import panpath.gs_async_client as gs\n\n    gs.Storage = lambda **kw: storage\n\n    out = io.BytesIO()\n    sys.stdout = SimpleNamespace(buffer=out, flush=lambda: None)\n\n    args = Namespace(\n        file=[\"gs://bkt/big.txt\"],\n        show_all=True,          # -A -> nonprinting + ends + tabs\n        number=False,\n        number_nonblank=False,\n        squeeze_blank=False,\n        show_ends=True,\n        show_tabs=True,\n        show_nonprinting=True,\n        e=True,\n        t=True,\n    )\n    await cat.run(args)\n    sys.stderr.write(\n        \"input %.1f MB -> output %.1f MB\\n\"\n        % (len(payload) / 1048576, len(out.getvalue()) / 1048576)\n    )",
+      "calls": [
+        "build_payload"
+      ],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "cloudsh.commands.cat.run",
+      "file": "cloudsh/commands/cat.py",
+      "line": 255,
+      "end_line": 313,
+      "name": "run",
+      "qualname": "run",
+      "module": "cloudsh.commands.cat",
+      "kind": "function",
+      "ncalls": 1,
+      "tottime": 0.1762026,
+      "cumtime": 3.5751302000000003,
+      "share": 0.8950248444618472,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "async",
+        "does I/O: print, sys.exit, sys.stderr"
+      ],
+      "warnings": [
+        "calls _process_cloud_file, _process_local_file, _process_stdin, they get ported together with it"
+      ],
+      "params": [
+        {
+          "name": "args",
+          "annotation": "Namespace",
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": "None",
+      "source": "async def run(args: Namespace) -> None:\n    \"\"\"Execute the cat command.\n\n    Args:\n        args: Parsed command line arguments\n\n    Raises:\n        SystemExit: On error or keyboard interrupt\n    \"\"\"\n    # Handle -A (show-all) option\n    if args.show_all:\n        args.show_nonprinting = True\n        args.show_ends = True\n        args.show_tabs = True\n\n    # Handle -e and -t options\n    if args.e:\n        args.show_nonprinting = True\n        args.show_ends = True\n    if args.t:\n        args.show_nonprinting = True\n        args.show_tabs = True\n\n    # Default to stdin if no files specified\n    files = args.file or [\"-\"]\n\n    try:\n        for file in files:\n            try:\n                if file == \"-\":\n                    await _process_stdin(args)\n                else:\n                    path = PanPath(file)\n                    if await path.a_exists() is False:\n                        print(\n                            f\"{PACKAGE} cat: {file}: No such file or directory\",\n                            file=sys.stderr,\n                        )\n                        sys.exit(1)\n\n                    if isinstance(path, LocalPath):\n                        # Use cat command for local files or stdin\n                        await _process_local_file(file, args)\n                    else:\n                        # Process local or cloud file\n                        path = PanPath(file)\n                        async with path.a_open(\"rb\") as fh:\n                            async for chunk in _process_cloud_file(fh, args):\n                                sys.stdout.buffer.write(chunk)\n                    sys.stdout.buffer.flush()\n            except BrokenPipeError:\n                sys.stderr.close()  # Prevent additional errors\n                sys.exit(141)  # Standard Unix practice\n            except (OSError, IOError, NoStatError) as e:\n                print(f\"cat: {file}: {str(e)}\", file=sys.stderr)\n                sys.exit(1)\n\n    except KeyboardInterrupt:\n        sys.exit(130)  # Standard Unix practice",
+      "calls": [
+        "_process_cloud_file",
+        "_process_local_file",
+        "_process_stdin"
+      ],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "cloudsh.commands.cat._process_cloud_file",
+      "file": "cloudsh/commands/cat.py",
+      "line": 182,
+      "end_line": 252,
+      "name": "_process_cloud_file",
+      "qualname": "_process_cloud_file",
+      "module": "cloudsh.commands.cat",
+      "kind": "function",
+      "ncalls": 413308,
+      "tottime": 0.4804336,
+      "cumtime": 3.3400930000000004,
+      "share": 0.8361838731951928,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "async",
+        "generator (yield)"
+      ],
+      "warnings": [
+        "calls _escape_nonprinting, they get ported together with it",
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "fh",
+          "annotation": "AsyncFileHandle",
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "args",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": "AsyncGenerator[bytes]",
+      "source": "async def _process_cloud_file(\n    fh: AsyncFileHandle,\n    args,\n) -> AsyncGenerator[bytes]:\n    \"\"\"Process a file according to cat options.\n\n    Args:\n        fh: File handle to read from\n        args: Command line arguments\n\n    Yields:\n        Processed lines of output\n    \"\"\"\n    has_formatting = any(\n        [\n            args.number,\n            args.number_nonblank,\n            args.squeeze_blank,\n            args.show_ends,\n            args.show_tabs,\n            args.show_nonprinting,\n            args.show_all,\n            args.e,\n            args.t,\n        ]\n    )\n    if not has_formatting:\n        while True:\n            chunk = await fh.read(1024 * 1024)\n            if not chunk:\n                break\n            yield chunk\n        return\n\n    line_num = 0\n    last_empty = False\n\n    while True:\n        line = await fh.readline()\n        if not line:\n            break\n\n        # Handle empty lines\n        is_empty = line.strip() == b\"\"\n        if args.squeeze_blank and is_empty and last_empty:\n            continue\n        last_empty = is_empty\n\n        # Line numbering\n        if args.number_nonblank:\n            if not is_empty:\n                line_num += 1\n                yield f\"{line_num:6}\\t\".encode()\n        elif args.number:\n            line_num += 1\n            yield f\"{line_num:6}\\t\".encode()\n\n        # Handle special characters\n        if args.show_tabs or args.show_all or args.t:\n            line = line.replace(b\"\\t\", b\"^I\")\n\n        if args.show_nonprinting or args.show_all or args.t or args.e:\n            # Convert non-printing characters to ^ notation\n            line = _escape_nonprinting(line)\n\n        # Add $ at end of line\n        if args.show_ends or args.show_all or args.show_ends or args.e:\n            if line.endswith(b\"\\n\"):\n                line = line[:-1] + b\"$\\n\"\n\n        yield line",
+      "calls": [
+        "_escape_nonprinting"
+      ],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "tests.test_cloud_offline_e2e._FakeGSStream.read",
+      "file": "tests/test_cloud_offline_e2e.py",
+      "line": 42,
+      "end_line": 51,
+      "name": "read",
+      "qualname": "_FakeGSStream.read",
+      "module": "tests.test_cloud_offline_e2e",
+      "kind": "method",
+      "ncalls": 1537,
+      "tottime": 0.0020301,
+      "cumtime": 0.0026337,
+      "share": 0.0006593401641314117,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "method (module-level functions and @staticmethods only for now)",
+        "async"
+      ],
+      "warnings": [
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "self",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "size",
+          "annotation": "int",
+          "default": "-1",
+          "kwonly": false
+        }
+      ],
+      "returns": "bytes",
+      "source": "    async def read(self, size: int = -1) -> bytes:\n        if self._pos >= len(self._data):\n            return b\"\"\n        if size is None or size < 0:\n            out = self._data[self._pos :]\n            self._pos = len(self._data)\n            return out\n        out = self._data[self._pos : self._pos + size]\n        self._pos += len(out)\n        return out",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "tests.test_cloud_offline_e2e._FakeStorage.download_stream",
+      "file": "tests/test_cloud_offline_e2e.py",
+      "line": 130,
+      "end_line": 143,
+      "name": "download_stream",
+      "qualname": "_FakeStorage.download_stream",
+      "module": "tests.test_cloud_offline_e2e",
+      "kind": "method",
+      "ncalls": 1,
+      "tottime": 3.2000000000000003e-6,
+      "cumtime": 4.1000000000000006e-6,
+      "share": 1.0264246774267336e-6,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "method (module-level functions and @staticmethods only for now)",
+        "async"
+      ],
+      "warnings": [
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "self",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "bucket",
+          "annotation": "str",
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "blob",
+          "annotation": "str",
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "headers",
+          "annotation": "Optional[dict]",
+          "default": "None",
+          "kwonly": false
+        }
+      ],
+      "returns": "_FakeGSStream",
+      "source": "    async def download_stream(\n        self, bucket: str, blob: str, headers: Optional[dict] = None\n    ) -> _FakeGSStream:\n        self.calls.append(f\"download_stream:{blob}\")\n        self.range_headers.append(headers)\n        if blob not in self.blobs:\n            raise _FakeResponseError(404, f\"Missing {blob}\")\n        data = self.blobs[blob][1]\n        if headers and \"Range\" in headers:\n            start = int(headers[\"Range\"].split(\"=\", 1)[1].split(\"-\", 1)[0])\n            if start >= len(data):\n                raise _FakeResponseError(416, \"InvalidRange\")\n            return _FakeGSStream(data[start:])\n        return _FakeGSStream(data)",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "tests.test_cloud_offline_e2e._FakeStorage.__init__",
+      "file": "tests/test_cloud_offline_e2e.py",
+      "line": 58,
+      "end_line": 63,
+      "name": "__init__",
+      "qualname": "_FakeStorage.__init__",
+      "module": "tests.test_cloud_offline_e2e",
+      "kind": "method",
+      "ncalls": 1,
+      "tottime": 3.3e-6,
+      "cumtime": 3.3e-6,
+      "share": 8.261466915873709e-7,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "method (module-level functions and @staticmethods only for now)"
+      ],
+      "warnings": [
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "self",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "initial",
+          "annotation": "Optional[Dict[str, Tuple[str, bytes]]]",
+          "default": "None",
+          "kwonly": false
+        }
+      ],
+      "returns": "None",
+      "source": "    def __init__(self, initial: Optional[Dict[str, Tuple[str, bytes]]] = None) -> None:\n        self.blobs: Dict[str, Tuple[str, bytes]] = dict(initial or {})\n        self.calls: List[str] = []\n        self.range_headers: List[Optional[dict]] = []\n        self.set_metadata_payloads: List[Tuple[str, dict]] = []\n        self.session = SimpleNamespace(session=SimpleNamespace(closed=False))",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "tests.test_cloud_offline_e2e._FakeStorage.download_metadata",
+      "file": "tests/test_cloud_offline_e2e.py",
+      "line": 69,
+      "end_line": 79,
+      "name": "download_metadata",
+      "qualname": "_FakeStorage.download_metadata",
+      "module": "tests.test_cloud_offline_e2e",
+      "kind": "method",
+      "ncalls": 1,
+      "tottime": 1.9e-6,
+      "cumtime": 2.2e-6,
+      "share": 5.507644610582472e-7,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "method (module-level functions and @staticmethods only for now)",
+        "async"
+      ],
+      "warnings": [
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "self",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "bucket",
+          "annotation": "str",
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "blob",
+          "annotation": "str",
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": "dict",
+      "source": "    async def download_metadata(self, bucket: str, blob: str) -> dict:\n        self.calls.append(f\"download_metadata:{blob}\")\n        if blob not in self.blobs:\n            raise _FakeResponseError(404, f\"Missing {blob}\")\n        updated, data = self.blobs[blob]\n        return {\n            \"name\": blob,\n            \"size\": str(len(data)),\n            \"updated\": updated,\n            \"timeCreated\": updated,\n        }",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "tests.test_cloud_offline_e2e._FakeGSStream.__init__",
+      "file": "tests/test_cloud_offline_e2e.py",
+      "line": 38,
+      "end_line": 40,
+      "name": "__init__",
+      "qualname": "_FakeGSStream.__init__",
+      "module": "tests.test_cloud_offline_e2e",
+      "kind": "method",
+      "ncalls": 1,
+      "tottime": 6.000000000000001e-7,
+      "cumtime": 6.000000000000001e-7,
+      "share": 1.50208489379522e-7,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "method (module-level functions and @staticmethods only for now)"
+      ],
+      "warnings": [
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "self",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        },
+        {
+          "name": "data",
+          "annotation": "bytes",
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": "None",
+      "source": "    def __init__(self, data: bytes) -> None:\n        self._data = data\n        self._pos = 0",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    },
+    {
+      "id": "cs_bench_workload.py:main.<locals>._fake_get_client",
+      "file": "cs_bench_workload.py",
+      "line": 47,
+      "end_line": 48,
+      "name": "_fake_get_client",
+      "qualname": "main.<locals>._fake_get_client",
+      "module": "__main__",
+      "kind": "nested",
+      "ncalls": 2,
+      "tottime": 4.0000000000000003e-7,
+      "cumtime": 4.0000000000000003e-7,
+      "share": 1.0013899291968133e-7,
+      "portability": 0.0,
+      "score": 0.0,
+      "blockers": [
+        "nested function",
+        "async"
+      ],
+      "warnings": [
+        "missing type hints, types are inferred from recorded calls"
+      ],
+      "params": [
+        {
+          "name": "self",
+          "annotation": null,
+          "default": null,
+          "kwonly": false
+        }
+      ],
+      "returns": null,
+      "source": "    async def _fake_get_client(self):\n        return storage",
+      "calls": [],
+      "covered_by": null,
+      "owner": null,
+      "records": {}
+    }
+  ],
+  "ports": {
+    "cloudsh.commands.cat._escape_nonprinting": {
+      "id": "cloudsh.commands.cat._escape_nonprinting",
+      "file": "cloudsh/commands/cat.py",
+      "module": "cloudsh.commands.cat",
+      "func": "_escape_nonprinting",
+      "ext": "fa_cloudsh_commands_cat__escape_nonprinting",
+      "crate_dir": ".fast/ports/cloudsh.commands.cat._escape_nonprinting",
+      "recorded": 500,
+      "calls_seen": 413307,
+      "verify": {
+        "built": true,
+        "build_log": null,
+        "total": 720,
+        "derived": 220,
+        "edges": 20,
+        "passed": 720,
+        "failed": 0,
+        "failures": [],
+        "micro": {
+          "original_ns": 1483.6001209914684,
+          "rust_ns": 161.7996022105217,
+          "speedup": 9.169368161122655
+        },
+        "lang": "python",
+        "source_hash": "b2e902afa38c17a2"
+      },
+      "enabled": true,
+      "lang": "python",
+      "owner": null,
+      "line": 19,
+      "sources": [
+        "def _escape_nonprinting(line: bytes) -> bytes:\n    \"\"\"Render control and high bytes in caret/M- notation, as GNU cat -v does.\n\n    Pure and allocation-light: one pass over the input, one output buffer.\n    \"\"\"\n    chars = []\n    for char in line:\n        if char < 32 and char != 10:  # Not newline\n            chars.append(b\"^\" + bytes([char + 64]))\n        elif char == 127:\n            chars.append(b\"^?\")\n        elif char >= 128:\n            chars.append(b\"M-\" + bytes([char - 128]))\n        else:\n            chars.append(bytes([char]))\n    return b\"\".join(chars)"
+      ]
+    }
+  },
+  "bench": {
+    "lang": "python",
+    "command": [
+      "C:/Users/pwwan/github/cloudsh/.venv/Scripts/python.exe",
+      "cs_bench_workload.py",
+      "6"
+    ],
+    "runs": 5,
+    "ports": [
+      "cloudsh.commands.cat._escape_nonprinting"
+    ],
+    "before": {
+      "median": 1.6469755,
+      "mean": 1.70786288,
+      "min": 1.6116415,
+      "max": 1.9619049,
+      "stddev": 0.1284802560629204
+    },
+    "after": {
+      "median": 0.9736519,
+      "mean": 1.2211433,
+      "min": 0.9477646,
+      "max": 1.9920197,
+      "stddev": 0.39911624708691074
+    },
+    "speedup": 1.6915444831977424
+  }
+}

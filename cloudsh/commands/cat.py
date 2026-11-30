@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import asyncio
 from typing import TYPE_CHECKING, AsyncGenerator
@@ -14,6 +15,24 @@ from ..utils import PACKAGE
 
 if TYPE_CHECKING:
     from argx import Namespace
+
+
+def _escape_nonprinting(line: bytes) -> bytes:
+    """Render control and high bytes in caret/M- notation, as GNU cat -v does.
+
+    Pure and allocation-light: one pass over the input, one output buffer.
+    """
+    chars = []
+    for char in line:
+        if char < 32 and char != 10:  # Not newline
+            chars.append(b"^" + bytes([char + 64]))
+        elif char == 127:
+            chars.append(b"^?")
+        elif char >= 128:
+            chars.append(b"M-" + bytes([char - 128]))
+        else:
+            chars.append(bytes([char]))
+    return b"".join(chars)
 
 
 async def _process_stdin(args) -> None:
@@ -224,17 +243,7 @@ async def _process_cloud_file(
 
         if args.show_nonprinting or args.show_all or args.t or args.e:
             # Convert non-printing characters to ^ notation
-            chars = []
-            for char in line:
-                if char < 32 and char != 10:  # Not newline
-                    chars.append(b"^" + bytes([char + 64]))
-                elif char == 127:
-                    chars.append(b"^?")
-                elif char >= 128:
-                    chars.append(b"M-" + bytes([char - 128]))
-                else:
-                    chars.append(bytes([char]))
-            line = b"".join(chars)
+            line = _escape_nonprinting(line)
 
         # Add $ at end of line
         if args.show_ends or args.show_all or args.show_ends or args.e:
@@ -303,3 +312,38 @@ async def run(args: Namespace) -> None:
 
     except KeyboardInterrupt:
         sys.exit(130)  # Standard Unix practice
+
+
+# >>> fast-anything: cloudsh.commands.cat._escape_nonprinting >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable cloudsh.commands.cat._escape_nonprinting
+def _fast_anything_load():
+    """Return the Rust port, or None to keep the Python implementation.
+
+    Returns None whenever the extension is not built beside this package,
+    which is the case for an installed wheel, so the fallback is the normal
+    path there and nothing is added to sys.path.
+    """
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+
+    lib = os.path.normpath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.fast/lib")
+    )
+    if not os.path.isdir(lib):
+        return None
+    if lib not in sys.path:
+        sys.path.append(lib)
+
+    try:
+        from fa_cloudsh_commands_cat__escape_nonprinting import (
+            _escape_nonprinting as rust_impl,
+        )
+    except ImportError:
+        return None
+    return rust_impl
+
+
+_escape_nonprinting = _fast_anything_load() or _escape_nonprinting
+del _fast_anything_load
+# <<< fast-anything: cloudsh.commands.cat._escape_nonprinting <<<

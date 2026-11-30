@@ -10,8 +10,14 @@ from __future__ import annotations
 import os
 import re
 import sys
-import tty
-import termios
+
+try:  # Unix-only; absent on Windows, where raw-mode input is unavailable
+    import tty
+    import termios
+except ImportError:  # pragma: no cover - platform dependent
+    tty = None
+    termios = None
+
 from typing import TYPE_CHECKING, List, Optional
 
 from panpath import PanPath
@@ -58,6 +64,10 @@ def _get_char() -> str:
         return ch if ch else "q"  # Return 'q' on EOF to quit
 
     fd = sys.stdin.fileno()
+    if termios is None or tty is None:
+        # No raw-mode support (Windows): plain read, no tty escape.
+        ch = sys.stdin.read(1)
+        return ch if ch else "q"
     old_settings = termios.tcgetattr(fd)
     try:
         tty.setraw(sys.stdin.fileno())
@@ -78,9 +88,10 @@ def _get_input(prompt: str) -> str:
     """
     # Restore terminal settings temporarily
     fd = sys.stdin.fileno()
-    old_settings = termios.tcgetattr(fd)
+    old_settings = termios.tcgetattr(fd) if termios is not None else None
     try:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
+        if old_settings is not None:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
         sys.stdout.write(prompt)
         sys.stdout.flush()
         # Read until newline
