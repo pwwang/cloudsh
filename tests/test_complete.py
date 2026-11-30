@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from unittest.mock import patch, MagicMock
 from uuid import uuid4
 import pytest
@@ -27,28 +28,17 @@ def gcs_bucket():
 
 
 @pytest.fixture
-def cache_setup():
-    """Setup and teardown for cache tests."""
-    # Backup existing cache if it exists
-    cache_backup = None
-    if COMPLETE_CACHE.exists():
-        cache_backup = COMPLETE_CACHE.read_text()
+def cache_setup(tmp_path, monkeypatch):
+    """Isolate complete cache and warning marker per test worker."""
+    import cloudsh.commands.complete as complete_mod
 
-    warn_backup = None
-    if WARN_CACHING_INDICATOR_FILE.exists():
-        warn_backup = True
-
+    cache_file = PanPath(tmp_path / "cache_home" / "complete.cache")
+    warn_file = PanPath(tmp_path / "cache_home" / "cloudsh_caching_warned")
+    monkeypatch.setattr(complete_mod, "COMPLETE_CACHE", cache_file)
+    monkeypatch.setattr(complete_mod, "WARN_CACHING_INDICATOR_FILE", warn_file)
+    monkeypatch.setattr(sys.modules[__name__], "COMPLETE_CACHE", cache_file)
+    monkeypatch.setattr(sys.modules[__name__], "WARN_CACHING_INDICATOR_FILE", warn_file)
     yield
-
-    # Restore or clean up
-    if cache_backup is not None:
-        COMPLETE_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        COMPLETE_CACHE.write_text(cache_backup)
-    elif COMPLETE_CACHE.exists():
-        COMPLETE_CACHE.unlink()
-
-    if warn_backup is None and WARN_CACHING_INDICATOR_FILE.exists():
-        WARN_CACHING_INDICATOR_FILE.unlink()
 
 
 @pytest.mark.xdist_group("test_complete")
