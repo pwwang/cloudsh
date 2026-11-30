@@ -11,11 +11,17 @@ import os
 import sys
 import stat
 import time
-import pwd
-import grp
 from datetime import datetime
 from typing import List, Optional, Tuple
 from argparse import Namespace
+
+try:  # Unix-only; absent on Windows, where uid/gid names are not meaningful
+    import pwd
+    import grp
+except ImportError:  # pragma: no cover - platform dependent
+    pwd = None
+    grp = None
+
 from panpath import PanPath, CloudPath
 from panpath.exceptions import NoStatError
 
@@ -28,6 +34,8 @@ def _get_user_group(st_uid: int, st_gid: int) -> tuple[str, str]:
     # For cloud files, these might be None
     if st_uid is None:
         user = "<unknown>"
+    elif pwd is None:
+        user = str(st_uid)
     else:
         try:
             user = pwd.getpwuid(st_uid).pw_name
@@ -36,6 +44,8 @@ def _get_user_group(st_uid: int, st_gid: int) -> tuple[str, str]:
 
     if st_gid is None:
         group = "<unknown>"
+    elif grp is None:
+        group = str(st_gid)
     else:
         try:
             group = grp.getgrgid(st_gid).gr_name
