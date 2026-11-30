@@ -142,18 +142,36 @@ async def _tail_cloud_lines_ranged(
 
     chunk_size = 65536
     cursor = file_size
-    tail_chunks: list[bytes] = []
+    tail_chunks: list[bytes] = []  # newest (closest to EOF) first
+    delims = 0  # running count of delimiters across all read chunks
+    trailing_delim = False
 
     while cursor > 0:
         start = max(0, cursor - chunk_size)
         slice_bytes = await _read_cloud_slice(path, start, cursor - start)
+        if not tail_chunks:
+            # Every later chunk is prepended, so the tail of the combined
+            # content is fixed after this first read.
+            trailing_delim = slice_bytes.endswith(delim)
         tail_chunks.append(slice_bytes)
         cursor = start
-        combined = b"".join(reversed(tail_chunks))
+
+        # The old code re-joined every chunk and re-counted the whole buffer
+        # on each read, which made this loop quadratic in the file size.
+        # Both callers pass a one-byte delimiter, where counting each chunk
+        # is exactly the same as counting the joined content. Keep an exact
+        # path for the general (multi-byte) case.
+        if len(delim) == 1:
+            delims += slice_bytes.count(delim)
+        else:
+            delims = b"".join(reversed(tail_chunks)).count(delim)
+
         if cursor == 0:
             break
-        trimmed = combined[:-len(delim)] if combined.endswith(delim) else combined
-        if trimmed.count(delim) >= num_lines:
+        # Equivalent to `combined[:-len(delim)] if combined.endswith(delim)
+        # else combined`, whose count is the running total minus that one
+        # trailing delimiter.
+        if delims - int(trailing_delim) >= num_lines:
             break
         chunk_size = min(chunk_size * 2, 4 * 1024 * 1024)
 
