@@ -7,10 +7,11 @@ import pytest
 
 from cloudsh.commands.less import (
     run,
-    _get_terminal_size,
     _display_lines,
-    _search_forward,
+    _get_terminal_size,
+    _process_file,
     _search_backward,
+    _search_forward,
 )
 
 
@@ -26,6 +27,26 @@ class MockStdin:
 
     def read(self, n):
         return "q"  # Always return 'q' to quit
+
+
+class BoundedReadHandle:
+    """Async handle that only serves bounded reads and caps pre-page traffic."""
+
+    def __init__(self, data: bytes, pre_page_cap: int = 8 * 1024 * 1024):
+        self._data = BytesIO(data)
+        self.pre_page_cap = pre_page_cap
+        self.first_page_drawn = False
+        self.requested = 0
+
+    async def read(self, n: int = -1) -> bytes:
+        assert 0 < n <= self.pre_page_cap, "pager must read in bounded chunks"
+        if not self.first_page_drawn:
+            assert self.requested + n <= self.pre_page_cap, (
+                "pager requested more than %d bytes before the first page"
+                % self.pre_page_cap
+            )
+        self.requested += n
+        return self._data.read(n)
 
 
 class TestLess:
@@ -644,3 +665,40 @@ class TestLess:
         # Should eventually quit with 'q'
         captured = capsys.readouterr()
         assert len(captured.out) > 0
+
+    async def test_less_first_page_renders_with_bounded_reads(
+        self, capsys, monkeypatch
+    ):
+        """The pager never asks for the whole object in one read."""
+        data = b"".join(b"%06d " % i + b"x" * 1000 + b"\n" for i in range(1, 4001))
+        handle = BoundedReadHandle(data)
+        display = _display_lines
+
+        def mark_first_page(lines, start, screen_lines, args):
+            handle.first_page_drawn = True
+            return display(lines, start, screen_lines, args)
+
+        monkeypatch.setattr("cloudsh.commands.less._display_lines", mark_first_page)
+        monkeypatch.setattr("cloudsh.commands.less._get_char", lambda: "q")
+        monkeypatch.setattr(
+            "cloudsh.commands.less._get_terminal_size", lambda: (24, 80)
+        )
+
+        args = Namespace(
+            file=["huge.log"],
+            QUIT_AT_EOF=False,
+            quit_if_one_screen=False,
+            ignore_case=False,
+            IGNORE_CASE=False,
+            LINE_NUMBERS=False,
+            chop_long_lines=False,
+            no_init=True,
+            squeeze_blank_lines=False,
+            line_numbers=False,
+            pattern=None,
+        )
+        await _process_file(handle, "huge.log", args)
+        captured = capsys.readouterr()
+        # First page drawn, then a clean quit on 'q'.
+        assert "000001" in captured.out
+        assert handle.requested <= 8 * 1024 * 1024

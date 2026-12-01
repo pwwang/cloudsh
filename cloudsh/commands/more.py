@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, BinaryIO, List, Awaitable
 from panpath import PanPath
 
 from ..utils import PACKAGE
+from ._pager_buffer import LineBuffer, build_line_buffer
 
 if TYPE_CHECKING:
     from argx import Namespace
@@ -97,9 +98,10 @@ def _display_page(
     end = min(start + screen_lines - 1, len(lines))  # -1 for prompt line
 
     for i in range(start, end):
+        line = lines[i]
         try:
-            sys.stdout.buffer.write(lines[i])
-            if not lines[i].endswith(b"\n"):
+            sys.stdout.buffer.write(line)
+            if not line.endswith(b"\n"):
                 sys.stdout.write("\n")
         except BrokenPipeError:
             sys.exit(141)
@@ -136,6 +138,12 @@ def _show_prompt(filename: str, percent: float, args: Namespace) -> str:
     return ch
 
 
+def _strip_plain(line: bytes) -> bytes:
+    """Strip backspace overstrikes and ANSI color escapes from a line."""
+    line = re.sub(rb".\x08", b"", line)
+    return re.sub(rb"\x1b\[[0-9;]*m", b"", line)
+
+
 async def _process_file(
     fh: BinaryIO | Awaitable,
     filename: str,
@@ -149,47 +157,22 @@ async def _process_file(
         filename: Name of the file
         args: Command line arguments
     """
-    # Read all lines from the file
-    content = fh.read()
-    if isinstance(content, Awaitable):
-        content = await content
+    transform = _strip_plain if getattr(args, "plain", False) else None
+    buf = await build_line_buffer(fh, squeeze=args.squeeze, transform=transform)
+    try:
+        _page_through(buf, filename, args, header_name)
+    finally:
+        buf.close()
 
-    if not content:
-        return
 
-    if getattr(args, "plain", False):
-        content = re.sub(rb".\x08", b"", content)
-        content = re.sub(rb"\x1b\[[0-9;]*m", b"", content)
-
-    # Split by newline
-    parts = content.split(b"\n")
-
-    # Reconstruct lines with newlines
-    lines = []
-    for i, part in enumerate(parts[:-1]):
-        lines.append(part + b"\n")
-
-    # Handle the last part
-    if content.endswith(b"\n"):
-        # Last part is empty, don't add it
-        pass
-    else:
-        # Last part doesn't have a newline
-        lines.append(parts[-1])
-
-    # Handle squeeze option (multiple blank lines -> single blank line)
-    if args.squeeze:
-        squeezed_lines = []
-        prev_empty = False
-        for line in lines:
-            is_empty = line.strip() == b""
-            if is_empty and prev_empty:
-                continue
-            squeezed_lines.append(line)
-            prev_empty = is_empty
-        lines = squeezed_lines
-
-    if not lines:
+def _page_through(
+    lines: LineBuffer,
+    filename: str,
+    args: Namespace,
+    header_name: str | None = None,
+) -> None:
+    """Display buffered lines page by page."""
+    if not len(lines):
         return
 
     # Get terminal size
@@ -214,8 +197,8 @@ async def _process_file(
 
     # If no_pause is set, just print everything
     if args.no_pause:
-        for line in lines:
-            sys.stdout.buffer.write(line)
+        for i in range(total_lines):
+            sys.stdout.buffer.write(lines[i])
         return
 
     while current_line < total_lines:
