@@ -16,21 +16,23 @@ if TYPE_CHECKING:
 
 async def path_exists(path: PanPath) -> bool:
     """Return True if path exists or is a markerless cloud directory."""
-    if await path.a_exists():
-        return True
     if isinstance(path, CloudPath):
-        return await path.a_is_dir()
-    return False
+        exists, _ = await path_info(path)
+        return exists
+    return await path.a_exists()
 
 
 async def path_info(path: PanPath) -> Tuple[bool, bool]:
-    """Return ``(exists, is_dir)`` for ``path`` with fewer cloud probes.
+    """Return ``(exists, is_dir)`` for ``path`` with as few cloud probes as possible.
 
-    ``a_exists`` and ``a_is_dir`` each hit cloud metadata, and callers used to
-    ask both separately for the same path. On cloud backends a markerless
-    directory can be a directory while ``a_exists`` is False, so probe
-    ``is_dir`` first and treat that as existence.
+    panpath backends can answer both questions from one capped prefix listing
+    through ``a_path_info``; use it when available. Older panpath releases lack
+    it, so the fallback below probes ``is_dir`` first and treats a markerless
+    cloud directory as existing.
     """
+    probe = getattr(path, "a_path_info", None)
+    if probe is not None:
+        return await probe()
     if isinstance(path, CloudPath):
         is_dir = await path.a_is_dir()
         if is_dir:
