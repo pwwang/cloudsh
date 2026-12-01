@@ -38,6 +38,9 @@ jobs:
       - name: Run codacy-coverage-reporter
         uses: codacy/codacy-coverage-reporter-action@master
         if: matrix.python-version == 3.12
+        # Third-party uploader: Codacy's service intermittently answers with 429s
+        # and truncated checksum files. Coverage reporting must not gate a build.
+        continue-on-error: true
         with:
           project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
           coverage-reports: .coverage.xml
