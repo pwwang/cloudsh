@@ -24,6 +24,7 @@ from panpath import PanPath
 from panpath.clients import AsyncFileHandle
 
 from ..utils import PACKAGE
+from ._pager_buffer import LineBuffer, build_line_buffer
 
 if TYPE_CHECKING:
     from argx import Namespace
@@ -280,40 +281,16 @@ async def _process_file(fh: AsyncFileHandle, filename: str, args: Namespace) -> 
         filename: Name of the file
         args: Command line arguments
     """
-    # Read all lines from the file
-    content = await fh.read()
-    if not content:
-        return
+    buf = await build_line_buffer(fh, squeeze=args.squeeze_blank_lines)
+    try:
+        _page_through(buf, filename, args)
+    finally:
+        buf.close()
 
-    # Split by newline
-    parts = content.split(b"\n")
 
-    # Reconstruct lines with newlines
-    lines = []
-    for i, part in enumerate(parts[:-1]):
-        lines.append(part + b"\n")
-
-    # Handle the last part
-    if content.endswith(b"\n"):
-        # Last part is empty, don't add it
-        pass
-    else:
-        # Last part doesn't have a newline
-        lines.append(parts[-1])
-
-    # Handle squeeze option
-    if args.squeeze_blank_lines:
-        squeezed_lines = []
-        prev_empty = False
-        for line in lines:
-            is_empty = line.strip() == b""
-            if is_empty and prev_empty:
-                continue
-            squeezed_lines.append(line)
-            prev_empty = is_empty
-        lines = squeezed_lines
-
-    if not lines:
+def _page_through(lines: LineBuffer, filename: str, args: Namespace) -> None:
+    """Page through buffered lines with less-like navigation."""
+    if not len(lines):
         return
 
     screen_lines, screen_cols = _get_terminal_size()
@@ -321,8 +298,8 @@ async def _process_file(fh: AsyncFileHandle, filename: str, args: Namespace) -> 
 
     # Check if entire file fits on one screen
     if args.quit_if_one_screen and total_lines <= screen_lines:
-        for line in lines:
-            sys.stdout.buffer.write(line)
+        for i in range(total_lines):
+            sys.stdout.buffer.write(lines[i])
         return
 
     # Find initial position if pattern is specified
